@@ -60,7 +60,7 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           mask-aws-account-id: true
       - run: sam build
-      - name: Deploy (health check, then 10% canary for 5 minutes, then 100%)
+      - name: Deploy directly to AWS Lambda
         run: |
           sam deploy \
             --stack-name "$STACK_NAME" \
