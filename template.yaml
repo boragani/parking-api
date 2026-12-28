@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: Parking fee API with canary releases and monitoring
+Description: Parking fee API with CI/CD and monitoring
 
 Parameters:
   AppVersion:
@@ -37,42 +37,25 @@ Resources:
           APP_VERSION: !Ref AppVersion
           SERVICE_NAME: !Ref AWS::StackName
           SIMULATE_FAILURE: !Ref SimulateFailure
-      AutoPublishAlias: live
-      DeploymentPreference:
-        Type: Canary10Percent5Minutes
-        Alarms:
-          - !Ref ErrorAlarm
-        Hooks:
-          PreTraffic: !Ref PreTrafficFunction
       Events:
         Home:
           Type: HttpApi
-          Properties: {ApiId: !Ref HttpApi, Path: /, Method: GET}
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /
+            Method: GET
         Health:
           Type: HttpApi
-          Properties: {ApiId: !Ref HttpApi, Path: /health, Method: GET}
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /health
+            Method: GET
         Quote:
           Type: HttpApi
-          Properties: {ApiId: !Ref HttpApi, Path: /api/quote, Method: GET}
-
-  PreTrafficFunction:
-    Type: AWS::Serverless::Function
-    Properties:
-      FunctionName: !Sub CodeDeployHook_${AWS::StackName}_pre
-      CodeUri: hooks/
-      Handler: pre_traffic.handler
-      Timeout: 60
-      Environment:
-        Variables:
-          NEW_VERSION: !Ref ApiFunction.Version
-      Policies:
-        - Statement:
-            - Effect: Allow
-              Action: lambda:InvokeFunction
-              Resource: !Ref ApiFunction.Version
-            - Effect: Allow
-              Action: codedeploy:PutLifecycleEventHookExecutionStatus
-              Resource: !Sub arn:${AWS::Partition}:codedeploy:${AWS::Region}:${AWS::AccountId}:deploymentgroup:*/*
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/quote
+            Method: GET
 
   ApiLogGroup:
     Type: AWS::Logs::LogGroup
@@ -80,13 +63,6 @@ Resources:
       LogGroupName: !Sub /aws/lambda/${AWS::StackName}-api
       RetentionInDays: 7
 
-  HookLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/CodeDeployHook_${AWS::StackName}_pre
-      RetentionInDays: 7
-
-  # Watches the "live" alias; rolls a canary back if it fires.
   ErrorAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
@@ -94,8 +70,8 @@ Resources:
       Namespace: AWS/Lambda
       MetricName: Errors
       Dimensions:
-        - {Name: FunctionName, Value: !Sub "${AWS::StackName}-api"}
-        - {Name: Resource, Value: !Sub "${AWS::StackName}-api:live"}
+        - Name: FunctionName
+          Value: !Sub ${AWS::StackName}-api
       Statistic: Sum
       Period: 60
       EvaluationPeriods: 1
@@ -127,4 +103,5 @@ Resources:
 
 Outputs:
   ApiUrl:
+    Description: Parking API endpoint
     Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}
