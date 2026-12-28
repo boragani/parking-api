@@ -1,0 +1,130 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Parking fee API with canary releases and monitoring
+
+Parameters:
+  AppVersion:
+    Type: String
+    Default: local
+  SimulateFailure:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures: [arm64]
+    MemorySize: 128
+    Timeout: 10
+
+Resources:
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 10
+        ThrottlingRateLimit: 5
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub ${AWS::StackName}-api
+      CodeUri: src/
+      Handler: app.handler
+      Environment:
+        Variables:
+          APP_VERSION: !Ref AppVersion
+          SERVICE_NAME: !Ref AWS::StackName
+          SIMULATE_FAILURE: !Ref SimulateFailure
+      AutoPublishAlias: live
+      DeploymentPreference:
+        Type: Canary10Percent5Minutes
+        Alarms:
+          - !Ref ErrorAlarm
+        Hooks:
+          PreTraffic: !Ref PreTrafficFunction
+      Events:
+        Home:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: /, Method: GET}
+        Health:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: /health, Method: GET}
+        Quote:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: /api/quote, Method: GET}
+
+  PreTrafficFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub CodeDeployHook_${AWS::StackName}_pre
+      CodeUri: hooks/
+      Handler: pre_traffic.handler
+      Timeout: 60
+      Environment:
+        Variables:
+          NEW_VERSION: !Ref ApiFunction.Version
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !Ref ApiFunction.Version
+            - Effect: Allow
+              Action: codedeploy:PutLifecycleEventHookExecutionStatus
+              Resource: !Sub arn:${AWS::Partition}:codedeploy:${AWS::Region}:${AWS::AccountId}:deploymentgroup:*/*
+
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-api
+      RetentionInDays: 7
+
+  HookLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/CodeDeployHook_${AWS::StackName}_pre
+      RetentionInDays: 7
+
+  # Watches the "live" alias; rolls a canary back if it fires.
+  ErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - {Name: FunctionName, Value: !Sub "${AWS::StackName}-api"}
+        - {Name: Resource, Value: !Sub "${AWS::StackName}-api:live"}
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub ${AWS::StackName}-dashboard
+      DashboardBody: !Sub |
+        {"widgets": [
+          {"type": "metric", "x": 0, "y": 0, "width": 12, "height": 6, "properties": {
+            "title": "Requests and errors", "region": "${AWS::Region}", "stat": "Sum", "period": 60,
+            "metrics": [
+              ["AWS/Lambda", "Invocations", "FunctionName", "${AWS::StackName}-api"],
+              ["AWS/Lambda", "Errors", "FunctionName", "${AWS::StackName}-api"]]}},
+          {"type": "metric", "x": 12, "y": 0, "width": 12, "height": 6, "properties": {
+            "title": "Latency p95 (ms)", "region": "${AWS::Region}", "stat": "p95", "period": 60,
+            "metrics": [["AWS/Lambda", "Duration", "FunctionName", "${AWS::StackName}-api"]]}},
+          {"type": "metric", "x": 0, "y": 6, "width": 12, "height": 6, "properties": {
+            "title": "Quotes served", "region": "${AWS::Region}", "stat": "Sum", "period": 60,
+            "metrics": [["ParkingApi", "QuotesServed", "Service", "${AWS::StackName}"]]}},
+          {"type": "log", "x": 12, "y": 6, "width": 12, "height": 6, "properties": {
+            "title": "Recent requests", "region": "${AWS::Region}",
+            "query": "SOURCE '/aws/lambda/${AWS::StackName}-api' | fields @timestamp, path, status, version | filter ispresent(path) | sort @timestamp desc | limit 20"}}
+        ]}
+
+Outputs:
+  ApiUrl:
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}
