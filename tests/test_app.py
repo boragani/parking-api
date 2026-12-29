@@ -13,6 +13,7 @@ from app import MAX_MINUTES, calculate_fee, handler
         (31, 40),
         (45, 40),
         (43, 40),
+        (50, 40),
         (60, 40),
         (61, 80),
         (600, 300),
