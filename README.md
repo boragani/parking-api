@@ -1,43 +1,104 @@
-# Parking Fee API: CI/CD to AWS
+# Parking Fee API – CI/CD on AWS
 
-A Python API that calculates parking fees and is deployed to AWS Lambda through an automated CI/CD pipeline.
+A Python-based parking fee API deployed on AWS using an automated CI/CD pipeline.
 
-Every push to the GitHub repository triggers GitHub Actions to run code validation and tests. Changes pushed to the `main` branch are automatically deployed to AWS using GitHub Actions, AWS OIDC authentication, and AWS SAM.
+Every GitHub push triggers automated validation and testing. Changes to `main` are deployed to AWS Lambda using GitHub Actions and AWS SAM.
+
+## Architecture
 
 ```text
-Git push
+Git Push
    |
-   v
 GitHub Actions
+   |-- Ruff (Lint)
+   |-- Pytest (Tests)
+   |-- SAM Validate
    |
-   +--> Ruff (linting)
-   +--> Pytest (automated tests)
-   +--> SAM validation
+AWS OIDC Authentication
    |
-   v
-AWS OIDC authentication
+SAM Build & Deploy
    |
-   v
-SAM build and deploy
-   |
-   v
 AWS CloudFormation
    |
-   v
-API Gateway -> AWS Lambda
+API Gateway -> Lambda
    |
-   v
-CloudWatch logs, metrics, alarms and dashboard
+CloudWatch Monitoring
 ```
 
-## Technology Choices
+## Technology Stack
 
-| Technology | Why |
+- **Application:** Python
+- **Cloud:** AWS Lambda, API Gateway
+- **Infrastructure as Code:** AWS SAM, CloudFormation
+- **CI/CD:** GitHub Actions
+- **Authentication:** AWS OIDC (no stored AWS access keys)
+- **Monitoring:** CloudWatch Logs, Metrics, Alarms and Dashboard
+
+## API Endpoints
+
+**Base URL:**  
+https://dg3b6dpf4f.execute-api.ap-south-1.amazonaws.com
+
+| Endpoint | Description |
 |---|---|
-| AWS Lambda | Serverless application hosting without managing servers |
-| API Gateway HTTP API | Provides HTTP endpoints for the application |
-| AWS SAM | Defines and deploys AWS infrastructure as code |
-| GitHub Actions | Automates testing and deployment on code changes |
-| GitHub OIDC | Provides temporary AWS credentials without storing long-lived AWS access keys |
-| CloudWatch | Monitors application logs, invocations, errors and execution duration |
-| Python | Implements the parking fee calculation API |
+| `/` | Application information and version |
+| `/health` | Health status |
+| `/api/quote?minutes=95` | Parking fee calculation |
+
+Example response:
+
+```json
+{
+  "minutes": 95,
+  "fee": 80,
+  "currency": "INR"
+}
+```
+
+## CI/CD Pipeline
+
+1. Developer pushes code to GitHub.
+2. GitHub Actions runs linting, tests and SAM validation.
+3. Changes on `main` trigger deployment.
+4. GitHub OIDC provides temporary AWS credentials.
+5. AWS SAM builds and deploys the application.
+6. The deployed API is checked through a health endpoint.
+
+## Monitoring
+
+CloudWatch provides:
+
+- Lambda invocations, errors and execution duration.
+- Custom `QuotesServed` metric.
+- Structured application logs.
+- CloudWatch dashboard: `parking-api-dashboard`.
+
+**Log Group:** `/aws/lambda/parking-api-api`
+
+## Deployment Environment
+
+- AWS Region: `ap-south-1` (Mumbai)
+- Runtime: Python 3.13
+- Architecture: ARM64
+- Memory: 128 MB
+
+## Repository Structure
+
+```text
+parking-api/
+├── .github/workflows/
+├── src/
+├── infra/
+├── template.yaml
+├── requirements.txt
+└── README.md
+```
+
+## Key Highlights
+
+- Automated CI/CD pipeline.
+- Secure AWS authentication using OIDC.
+- Infrastructure managed as code.
+- Serverless deployment.
+- Application monitoring and observability.
+
