@@ -1,21 +1,27 @@
-# One-time setup, run by you (not the pipeline). Creates:
-#   1. the GitHub OIDC provider  2. the role the pipeline assumes  3. the artifact bucket
+# One-time setup for GitHub Actions deployment access.
 AWSTemplateFormatVersion: "2010-09-09"
 Description: GitHub Actions deploy access for parking-api
 
 Parameters:
-  GitHubOwner: {Type: String}
-  GitHubOwnerId: {Type: String}
-  GitHubRepo: {Type: String}
-  GitHubRepoId: {Type: String}
-  AppStackName: {Type: String, Default: parking-api}
+  GitHubOwner:
+    Type: String
+  GitHubOwnerId:
+    Type: String
+  GitHubRepo:
+    Type: String
+  GitHubRepoId:
+    Type: String
+  AppStackName:
+    Type: String
+    Default: parking-api
 
 Resources:
   GitHubOidcProvider:
     Type: AWS::IAM::OIDCProvider
     Properties:
       Url: https://token.actions.githubusercontent.com
-      ClientIdList: [sts.amazonaws.com]
+      ClientIdList:
+        - sts.amazonaws.com
 
   ArtifactBucket:
     Type: AWS::S3::Bucket
@@ -27,7 +33,8 @@ Resources:
         RestrictPublicBuckets: true
       LifecycleConfiguration:
         Rules:
-          - {Status: Enabled, ExpirationInDays: 30}
+          - Status: Enabled
+            ExpirationInDays: 30
 
   DeployRole:
     Type: AWS::IAM::Role
@@ -37,13 +44,14 @@ Resources:
         Version: "2012-10-17"
         Statement:
           - Effect: Allow
-            Principal: {Federated: !Ref GitHubOidcProvider}
+            Principal:
+              Federated: !Ref GitHubOidcProvider
             Action: sts:AssumeRoleWithWebIdentity
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                # Only this repo's "production" environment. Uses the immutable ID format.
                 token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepo}@${GitHubRepoId}:environment:production
+
       Policies:
         - PolicyName: deploy
           PolicyDocument:
@@ -54,22 +62,32 @@ Resources:
                 Resource:
                   - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AppStackName}/*
                   - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31
+
               - Effect: Allow
-                Action: [cloudformation:GetTemplateSummary, cloudformation:ValidateTemplate]
+                Action:
+                  - cloudformation:GetTemplateSummary
+                  - cloudformation:ValidateTemplate
                 Resource: "*"
+
               - Effect: Allow
-                Action: [s3:GetObject, s3:PutObject, s3:ListBucket, s3:GetBucketLocation]
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:ListBucket
+                  - s3:GetBucketLocation
                 Resource:
                   - !GetAtt ArtifactBucket.Arn
                   - !Sub ${ArtifactBucket.Arn}/*
+
               - Effect: Allow
                 Action: lambda:*
                 Resource:
                   - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AppStackName}-*
-                  - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:CodeDeployHook_${AppStackName}_*
+
               - Effect: Allow
                 Action: apigateway:*
                 Resource: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/*
+
               - Effect: Allow
                 Action:
                   - iam:CreateRole
@@ -87,20 +105,18 @@ Resources:
                   - iam:TagRole
                   - iam:UntagRole
                 Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AppStackName}-*
-              - Effect: Allow
-                Action: codedeploy:*
-                Resource:
-                  - !Sub arn:${AWS::Partition}:codedeploy:${AWS::Region}:${AWS::AccountId}:application:${AppStackName}-*
-                  - !Sub arn:${AWS::Partition}:codedeploy:${AWS::Region}:${AWS::AccountId}:deploymentgroup:${AppStackName}-*/*
-                  - !Sub arn:${AWS::Partition}:codedeploy:${AWS::Region}:${AWS::AccountId}:deploymentconfig:*
+
               - Effect: Allow
                 Action: logs:*
                 Resource:
                   - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AppStackName}-*
-                  - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/CodeDeployHook_${AppStackName}_*
+
               - Effect: Allow
-                Action: [logs:DescribeLogGroups, cloudwatch:DescribeAlarms]
+                Action:
+                  - logs:DescribeLogGroups
+                  - cloudwatch:DescribeAlarms
                 Resource: "*"
+
               - Effect: Allow
                 Action: cloudwatch:*
                 Resource:
@@ -108,5 +124,7 @@ Resources:
                   - !Sub arn:${AWS::Partition}:cloudwatch::${AWS::AccountId}:dashboard/${AppStackName}-*
 
 Outputs:
-  RoleArn: {Value: !GetAtt DeployRole.Arn}
-  BucketName: {Value: !Ref ArtifactBucket}
+  RoleArn:
+    Value: !GetAtt DeployRole.Arn
+  BucketName:
+    Value: !Ref ArtifactBucket

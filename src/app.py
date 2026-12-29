@@ -17,6 +17,7 @@ def calculate_fee(minutes: int) -> int:
         raise ValueError(f"minutes must be between 0 and {MAX_MINUTES}")
     if minutes <= FREE_MINUTES:
         return 0
+
     days, rest = divmod(minutes, 24 * 60)
     return days * DAILY_CAP + min(math.ceil(rest / 60) * HOURLY_RATE, DAILY_CAP)
 
@@ -24,7 +25,11 @@ def calculate_fee(minutes: int) -> int:
 def _response(status, body, content_type="application/json"):
     if content_type == "application/json":
         body = json.dumps(body)
-    return {"statusCode": status, "headers": {"content-type": content_type}, "body": body}
+    return {
+        "statusCode": status,
+        "headers": {"content-type": content_type},
+        "body": body,
+    }
 
 
 def _home(version):
@@ -48,8 +53,12 @@ def _quote(params):
         minutes = int(params.get("minutes", ""))
         fee = calculate_fee(minutes)
     except ValueError:
-        return _response(400, {"error": f"minutes must be a whole number, 0 to {MAX_MINUTES}"})
-    # CloudWatch Embedded Metric Format: this log line becomes a custom metric.
+        return _response(
+            400,
+            {"error": f"minutes must be a whole number, 0 to {MAX_MINUTES}"},
+        )
+
+    # CloudWatch Embedded Metric Format creates the QuotesServed custom metric.
     print(json.dumps({
         "_aws": {
             "Timestamp": int(time.time() * 1000),
@@ -62,6 +71,7 @@ def _quote(params):
         "Service": os.getenv("SERVICE_NAME", "parking-api"),
         "QuotesServed": 1,
     }))
+
     return _response(200, {"minutes": minutes, "fee": fee, "currency": "INR"})
 
 
@@ -72,12 +82,7 @@ def handler(event, context):
     if path == "/":
         result = _home(version)
     elif path == "/health":
-        # SIMULATE_FAILURE exists only to demonstrate automatic rollback.
-        healthy = os.getenv("SIMULATE_FAILURE", "false") != "true"
-        result = _response(
-            200 if healthy else 500,
-            {"status": "ok" if healthy else "failing", "version": version},
-        )
+        result = _response(200, {"status": "ok", "version": version})
     elif path == "/api/quote":
         result = _quote(event.get("queryStringParameters") or {})
     else:
@@ -90,4 +95,5 @@ def handler(event, context):
         "version": version,
         "requestId": getattr(context, "aws_request_id", None),
     }))
+
     return result

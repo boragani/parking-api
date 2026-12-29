@@ -6,15 +6,12 @@ Parameters:
   AppVersion:
     Type: String
     Default: local
-  SimulateFailure:
-    Type: String
-    Default: "false"
-    AllowedValues: ["true", "false"]
 
 Globals:
   Function:
     Runtime: python3.13
-    Architectures: [arm64]
+    Architectures:
+      - arm64
     MemorySize: 128
     Timeout: 10
 
@@ -36,7 +33,6 @@ Resources:
         Variables:
           APP_VERSION: !Ref AppVersion
           SERVICE_NAME: !Ref AWS::StackName
-          SIMULATE_FAILURE: !Ref SimulateFailure
       Events:
         Home:
           Type: HttpApi

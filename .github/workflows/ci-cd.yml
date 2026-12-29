@@ -1,14 +1,9 @@
 name: CI/CD
 
 on:
-  push:            # every commit on every branch is tested; main is also deployed
+  push:
   pull_request:
   workflow_dispatch:
-    inputs:
-      simulate_failure:
-        description: Deploy a broken health check to demonstrate rollback
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -23,15 +18,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
+
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: pytest -v
+
       - uses: aws-actions/setup-sam@v3
         with:
           use-installer: true
+
       - run: sam validate --lint --region "$AWS_REGION"
 
   deploy:
@@ -40,27 +39,35 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment: production
+
     permissions:
       contents: read
-      id-token: write   # short-lived AWS credentials through OIDC
+      id-token: write
+
     concurrency:
       group: production
       cancel-in-progress: false
+
     steps:
       - uses: actions/checkout@v7
+
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
+
       - uses: aws-actions/setup-sam@v3
         with:
           use-installer: true
+
       - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
           mask-aws-account-id: true
+
       - run: sam build
-      - name: Deploy directly to AWS Lambda
+
+      - name: Deploy to AWS Lambda
         run: |
           sam deploy \
             --stack-name "$STACK_NAME" \
@@ -69,15 +76,18 @@ jobs:
             --capabilities CAPABILITY_IAM \
             --no-confirm-changeset \
             --no-fail-on-empty-changeset \
-            --parameter-overrides \
-              AppVersion="${GITHUB_SHA::7}" \
-              SimulateFailure="${{ inputs.simulate_failure || false }}"
-      - name: Smoke test the live URL
+            --parameter-overrides AppVersion="${GITHUB_SHA::7}"
+
+      - name: Smoke test deployed API
         run: |
           URL=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
             --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text)
+
           HEALTH=$(curl --fail --silent --show-error --retry 5 --retry-all-errors "$URL/health")
           echo "$HEALTH"
+
           test "$(echo "$HEALTH" | jq -r .version)" = "${GITHUB_SHA::7}"
+
           curl --fail --silent --show-error "$URL/api/quote?minutes=95"
+
           echo "### Deployed \`${GITHUB_SHA::7}\` to $URL" >> "$GITHUB_STEP_SUMMARY"
